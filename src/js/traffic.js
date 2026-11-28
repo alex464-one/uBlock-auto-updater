@@ -117,7 +117,7 @@ function onBeforeRequest(details) {
     if ( result === 2 ) {
         return { cancel: false };
     }
-};
+}
 
 /******************************************************************************/
 
@@ -174,7 +174,7 @@ function onBeforeRootFrameRequest(fctxt) {
     }
 
     const pageStore = µb.bindTabToPageStore(fctxt.tabId, 'beforeRequest');
-    if ( pageStore !== null ) {
+    if ( pageStore ) {
         pageStore.journalAddRequest(fctxt, result);
     }
 
@@ -184,7 +184,7 @@ function onBeforeRootFrameRequest(fctxt) {
 
     // https://github.com/uBlockOrigin/uBlock-issues/issues/760
     //   Redirect non-blocked request?
-    if ( trusted === false && pageStore !== null ) {
+    if ( trusted === false && pageStore ) {
         if ( result !== 1 ) {
             pageStore.redirectNonBlockedRequest(fctxt);
         } else {
@@ -215,7 +215,9 @@ function onBeforeRootFrameRequest(fctxt) {
     let reason = logData.reason;
 
     // Find out the URL navigated to should the document not be strict-blocked
-    pageStore.skipMainDocument(fctxt, false);
+    if ( pageStore ) {
+        pageStore.skipMainDocument(fctxt, false);
+    }
 
     if ( reason === undefined && Array.isArray(fctxt.filter) ) {
         const filter = fctxt.filter.find(a => a.reason !== undefined);
@@ -1341,32 +1343,18 @@ const requestHeadersManager = {
 const webRequest = {
     onBeforeRequest,
 
-    start: (( ) => {
-        vAPI.net = new vAPI.Net();
-        if ( vAPI.Net.canSuspend() ) {
-            vAPI.net.suspend();
-        }
+    start(details = {}) {
+        vAPI.net.setBeforeRequestListener(onBeforeRequest, {
+            discard: details.discard,
+        });
+        vAPI.net.addListener('onHeadersReceived', onHeadersReceived, {
+            urls: [ 'http://*/*', 'https://*/*' ]
+        }, [ 'blocking', 'responseHeaders' ]);
+        onResponseStarted.start();
+        requestHeadersManager.start();
+    },
 
-        return ( ) => {
-            vAPI.net.setSuspendableListener(onBeforeRequest);
-            vAPI.net.addListener('onHeadersReceived', onHeadersReceived, {
-                urls: [ 'http://*/*', 'https://*/*' ]
-            }, [ 'blocking', 'responseHeaders' ]);
-            onResponseStarted.start();
-            requestHeadersManager.start();
-            vAPI.defer.once({ sec: µb.hiddenSettings.toolbarWarningTimeout }).then(( ) => {
-                if ( vAPI.net.hasUnprocessedRequest() === false ) { return; }
-                vAPI.net.removeUnprocessedRequest();
-                return vAPI.tabs.getCurrent();
-            }).then(tab => {
-                if ( tab instanceof Object === false ) { return; }
-                µb.updateToolbarIcon(tab.id, 0b0110);
-            });
-            vAPI.net.unsuspend({ all: true });
-        };
-    })(),
-
-    strictBlockBypass: hostname => {
+    strictBlockBypass(hostname) {
         strictBlockBypasser.bypass(hostname);
     },
 };
