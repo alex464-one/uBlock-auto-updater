@@ -33,8 +33,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
-          TRIGGER_EVENT: ${{ github.event_name }}
-          UPSTREAM_RUN_STARTED_AT: ${{ github.event.workflow_run.run_started_at || '' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -44,21 +42,6 @@ jobs:
           TAG="$(jq -r '.tag_name // empty' <<< "$RELEASE_JSON")"
           BODY="$(jq -r '.body // ""' <<< "$RELEASE_JSON")"
           RELEASE_CREATED_AT="$(jq -r '.created_at // empty' <<< "$RELEASE_JSON")"
-
-          if [[ "$TRIGGER_EVENT" == "workflow_run" ]]; then
-            if [[ -z "$UPSTREAM_RUN_STARTED_AT" || -z "$RELEASE_CREATED_AT" ]]; then
-              echo "::error::Could not compare workflow and release timestamps."
-              exit 1
-            fi
-
-            RUN_STARTED_EPOCH="$(date -u -d "$UPSTREAM_RUN_STARTED_AT" +%s)"
-            RELEASE_CREATED_EPOCH="$(date -u -d "$RELEASE_CREATED_AT" +%s)"
-
-            if (( RELEASE_CREATED_EPOCH < RUN_STARTED_EPOCH )); then
-              echo "No new release was created by the completed CRX workflow; nothing to attach."
-              exit 0
-            fi
-          fi
 
           if [[ ! "$TAG" =~ ^uBlock-[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::Unexpected release tag: ${TAG:-<empty>}"
@@ -186,7 +169,11 @@ jobs:
             | base64 --decode > "$WORK_DIR/$SCRIPT_NAME"
 
           test -s "$WORK_DIR/$SCRIPT_NAME"
-          grep -Eq '^// @version[[:space:]]+1\.1\.0[[:space:]]*$' "$WORK_DIR/$SCRIPT_NAME"
+          SCRIPT_VERSION_COUNT="$(grep -Ec '^// @version[[:space:]]+[0-9]+\.[0-9]+\.[0-9]+[[:space:]]*$' "$WORK_DIR/$SCRIPT_NAME" || true)"
+          if [[ "$SCRIPT_VERSION_COUNT" != "1" ]]; then
+            echo "::error::Userscript must contain exactly one valid three-part @version."
+            exit 1
+          fi
           grep -Fq 'https://github.com/alex464-one/uBlock-auto-updater/releases/latest/download/ublock-auto-updater.user.js' "$WORK_DIR/$SCRIPT_NAME"
 
           echo "Generating ${MANIFEST_NAME}..."
@@ -228,5 +215,6 @@ jobs:
           done
 
           echo "Updater assets successfully published to ${TAG}."
-          echo "Version: ${VERSION}"
+          echo "uBlock version: ${VERSION}"
+          echo "Userscript version: $(sed -nE 's#^// @version[[:space:]]+([0-9]+\.[0-9]+\.[0-9]+)[[:space:]]*$#\1#p' "$WORK_DIR/$SCRIPT_NAME")"
           echo "CRX SHA-256: ${CRX_SHA256}"

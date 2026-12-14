@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         uBlock Origin — GitHub Auto Updater
 // @namespace    local.ublock.updater
-// @version      1.1.0
-// @description  Проверяет стабильные релизы uBlock Origin через JSON-манифест и скачивает проверенный CRX
+// @version      1.1.1
+// @description  Проверяет стабильные релизы uBlock Origin и скачивает проверенный CRX только по команде пользователя
 // @author       User
 // @homepageURL  https://github.com/alex464-one/uBlock-auto-updater
 // @updateURL    https://github.com/alex464-one/uBlock-auto-updater/releases/latest/download/ublock-auto-updater.user.js
@@ -44,6 +44,7 @@
     const STORAGE = Object.freeze({
         installedVersion: 'installedVersion',
         pendingVersion: 'pendingVersion',
+        lastUpdateNoticeVersion: 'lastUpdateNoticeVersionV1',
         manifestCache: 'manifestCacheV1',
         manifestCheckedAt: 'manifestCheckedAtV1',
         manifestAttemptAt: 'manifestAttemptAtV1',
@@ -755,7 +756,14 @@
             ''
         );
 
-        if (!forceDownload && comparison <= 0) {
+        // CRX можно скачать только отдельной командой из меню Tampermonkey.
+        // Фоновая проверка никогда не запускает GM_download.
+        if (forceDownload) {
+            downloadVerifiedCrx(manifest, true);
+            return;
+        }
+
+        if (comparison <= 0) {
             if (force) {
                 notify(
                     'Обновлений нет. Установленная версия: ' +
@@ -766,7 +774,7 @@
             return;
         }
 
-        if (!forceDownload && pendingVersion === manifest.version) {
+        if (pendingVersion === manifest.version) {
             if (force) {
                 notify(
                     'Версия ' +
@@ -778,7 +786,35 @@
             return;
         }
 
-        downloadVerifiedCrx(manifest, forceDownload);
+        const lastNotifiedVersion = GM_getValue(
+            STORAGE.lastUpdateNoticeVersion,
+            ''
+        );
+
+        if (lastNotifiedVersion !== manifest.version) {
+            GM_setValue(
+                STORAGE.lastUpdateNoticeVersion,
+                manifest.version
+            );
+
+            notify(
+                'Доступно обновление uBlock Origin ' +
+                manifest.version +
+                '. Автоматическая загрузка отключена. ' +
+                'Если хочешь скачать CRX, открой меню Tampermonkey ' +
+                'и выбери «uBO: Скачать и проверить последнюю версию вручную».',
+                15000
+            );
+
+        } else if (force) {
+            notify(
+                'Обновление uBlock Origin ' +
+                manifest.version +
+                ' доступно. Для загрузки открой меню Tampermonkey ' +
+                'и выбери «uBO: Скачать и проверить последнюю версию вручную».',
+                15000
+            );
+        }
     }
 
     function checkUpdates(force = false, forceDownload = false) {
@@ -1017,7 +1053,7 @@
     );
 
     GM_registerMenuCommand(
-        'uBO: Скачать последнюю версию повторно',
+        'uBO: Скачать и проверить последнюю версию вручную',
         () => checkUpdates(true, true)
     );
 
